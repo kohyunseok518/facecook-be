@@ -2,6 +2,7 @@ plugins {
 	id 'java'
 	id 'org.springframework.boot' version '3.4.1'
 	id 'io.spring.dependency-management' version '1.1.7'
+    id 'io.gatling.gradle' version '3.16.1'
 }
 
 group = 'com.facecook'
@@ -59,4 +60,14 @@ dependencies {
 
 tasks.named('test') {
 	useJUnitPlatform()
+}
+
+// Spring 의존성 관리 플러그인이 Gatling 쪽 Netty까지 4.1로 내려서 실행이 깨진다.
+// Gatling 설정에서만 Gatling이 요청한 버전(4.2)으로 되돌린다.
+configurations.matching { it.name.startsWith('gatling') }.configureEach {
+    resolutionStrategy.eachDependency { details ->
+        if (details.requested.group == 'io.netty') {
+            details.useVersion details.requested.version
+        }
+    }
 }
