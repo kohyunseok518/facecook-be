@@ -185,27 +185,41 @@ public class CookService {
     @Transactional(readOnly = true)
     public CookListResponse getCooks(Long userId) {
         LocalDateTime now = EventTime.now(clock);
+
+        // findAllBySenderIdOrReceiverIdOrderBySentAtDesc(userId, userId)
+        // userId로 보낸 콕이나 받은 콕을 내림차순으로 가져와 리스트 형태로 저장한다
+        // 취소된 콕은 제외한다
         List<Cook> cooks = cookRepository.findAllBySenderIdOrReceiverIdOrderBySentAtDesc(userId, userId)
                 .stream()
                 .filter(cook -> cook.getStatus() != CookStatus.CANCELLED)
                 .toList();
 
+        // 콕 목록에서 상대 userId를 꺼내 Set<Long> 형태로 만든다
+        // 상대 userId로 프로필 응답을 조회해, Map<userId, ProfileResponse> 을 만든다
         Map<Long, ProfileResponse> profiles = profileResponses(
                 cooks.stream().map(cook -> cook.otherUserId(userId)).collect(Collectors.toSet())
         );
+
+
+        // 내가 보낸 콕만 골라 각 콕을 상대 프로필이 포함된 응답 객체로 만든다
         List<CookItemResponse> sent = cooks.stream()
                 .filter(cook -> cook.getSenderId().equals(userId))
                 .map(cook -> toCookItem(cook, userId, profiles))
                 .toList();
+
+        // 내가 받은 콕만 골라 각 콕을 상대 프로필이 포함된 응답 객체로 만든다(거절한 콕은 제외한다)
         List<CookItemResponse> received = cooks.stream()
                 .filter(cook -> cook.getReceiverId().equals(userId))
                 .filter(cook -> !cook.isRejected())
                 .map(cook -> toCookItem(cook, userId, profiles))
                 .toList();
 
+        // 오늘 몇 번 보냈는지, 총 몇 번 보냈는지 세기
         DateRange today = today(now.toLocalDate());
         long todayUsed = countSent(userId, today);
         long totalUsed = cookRepository.countBySenderId(userId);
+
+
         return new CookListResponse(
                 sent,
                 received,
@@ -416,6 +430,13 @@ public class CookService {
         return CookItemResponse.from(cook, userId, profiles.get(otherUserId));
     }
 
+    /**
+     * userId로 프로필을 조회한다.
+     * Map<userId, ProfileResponse> 형태로 반환한다.
+     *
+     * @param userIds 프로필을 조회할 상대 userId 묶음
+     * @return userId를 키로, 활동 중 여부가 붙은 ProfileResponse를 값으로 하는 Map. 프로필이 없는 userId는 Map에 없다
+     */
     private Map<Long, ProfileResponse> profileResponses(Collection<Long> userIds) {
         return activityLookup.toResponses(profileRepository.findAllById(userIds)).stream()
                 .collect(Collectors.toMap(ProfileResponse::userId, Function.identity()));

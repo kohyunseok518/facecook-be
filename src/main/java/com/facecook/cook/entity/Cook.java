@@ -136,7 +136,12 @@ public class Cook {
         }
     }
 
-    /** userId 입장에서 상대방의 ID. 목록 응답에서 "상대 프로필"을 채울 때 쓴다. */
+    /**
+     * 상대방의 userId를 반환한다
+     * senderId가 userId랑 일치하면 receiverId를 아니면 그 반대를 반환한다
+     * @param userId 기준이 되는 사용자 ID (보통 로그인한 나)
+     * @return 상대방의 Id를 Long 타입으로 반환
+     */
     public Long otherUserId(Long userId) {
         return senderId.equals(userId) ? receiverId : senderId;
     }
