@@ -366,9 +366,6 @@ class CookServiceTest {
                 .thenReturn(List.of(recentReceived, oldSent));
         when(profileRepository.findAllById(anyCollection()))
                 .thenReturn(List.of(profile(2L, "two"), profile(3L, "three")));
-        when(cookRepository.countBySenderIdAndSentAtGreaterThanEqualAndSentAtLessThan(eq(1L), any(), any()))
-                .thenReturn(4L);
-        when(cookRepository.countBySenderId(1L)).thenReturn(7L);
 
         var response = cookService.getCooks(1L);
 
@@ -382,9 +379,34 @@ class CookServiceTest {
         assertThat(response.received()).singleElement().satisfies(item ->
                 assertThat(item.userId()).isEqualTo(3L)
         );
-        assertThat(response.usage().todayUsed()).isEqualTo(4L);
+        assertThat(response.usage().todayUsed()).isEqualTo(1L);
         assertThat(response.usage().dailyLimit()).isEqualTo(10);
-        assertThat(response.usage().totalUsed()).isEqualTo(7L);
+        assertThat(response.usage().totalUsed()).isEqualTo(1L);
+    }
+
+    // 사용량 정의(2026-11-30 확정): 내가 보낸 콕 수, 상태 무관. 취소해도 줄지 않고, 받은 콕은 세지 않는다
+    @Test
+    void cookLookupCountsUsageFromSentCooksIncludingCancelled() {
+        Cook todayPending = cook(10L, 1L, 2L, EVENT_NOW.minusHours(1));
+        Cook todayCancelled = cook(11L, 1L, 3L, EVENT_NOW.minusHours(2));
+        todayCancelled.cancel(1L);
+        Cook todayMidnight = cook(12L, 1L, 4L, EVENT_NOW.toLocalDate().atStartOfDay()); // 경계: 0시 정각은 오늘
+        Cook yesterday = cook(13L, 1L, 5L, EVENT_NOW.minusDays(1));
+        Cook received = cook(14L, 6L, 1L, EVENT_NOW.minusMinutes(10));
+        when(cookRepository.findAllBySenderIdOrReceiverIdOrderBySentAtDesc(1L, 1L))
+                .thenReturn(List.of(received, todayPending, todayCancelled, todayMidnight, yesterday));
+        when(profileRepository.findAllById(anyCollection()))
+                .thenReturn(List.of(profile(2L, "two"), profile(4L, "four"), profile(5L, "five"), profile(6L, "six")));
+
+        var response = cookService.getCooks(1L);
+
+        assertThat(response.usage().todayUsed()).isEqualTo(3L);  // 대기, 취소, 0시 정각
+        assertThat(response.usage().totalUsed()).isEqualTo(4L);  // 위 3개 + 어제
+        assertThat(response.sent()).hasSize(3);                  // 취소한 콕은 목록에서만 빠진다
+        assertThat(response.received()).hasSize(1);
+        verify(cookRepository, never()).countBySenderId(any());
+        verify(cookRepository, never())
+                .countBySenderIdAndSentAtGreaterThanEqualAndSentAtLessThan(any(), any(), any());
     }
 
     @Test
@@ -658,9 +680,6 @@ class CookServiceTest {
         when(cookRepository.findAllBySenderIdOrReceiverIdOrderBySentAtDesc(1L, 1L))
                 .thenReturn(List.of(activeReceived, cancelledSent));
         when(profileRepository.findAllById(anyCollection())).thenReturn(List.of(profile(3L, "three")));
-        when(cookRepository.countBySenderIdAndSentAtGreaterThanEqualAndSentAtLessThan(eq(1L), any(), any()))
-                .thenReturn(0L);
-        when(cookRepository.countBySenderId(1L)).thenReturn(1L);
 
         var response = cookService.getCooks(1L);
 

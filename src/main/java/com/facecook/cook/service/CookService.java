@@ -184,28 +184,54 @@ public class CookService {
      */
     @Transactional(readOnly = true)
     public CookListResponse getCooks(Long userId) {
+
         LocalDateTime now = EventTime.now(clock);
-        List<Cook> cooks = cookRepository.findAllBySenderIdOrReceiverIdOrderBySentAtDesc(userId, userId)
-                .stream()
+        DateRange today = today(now.toLocalDate());
+
+        /*
+            보낸 콕과 받은 콕을 최신 순으로 한 번에 가져온다.
+            사용량도 해당 목록으로 계산하므로 따로 쿼리를 보내지 않는다.
+         */
+        List<Cook> allCooks = cookRepository.findAllBySenderIdOrReceiverIdOrderBySentAtDesc(userId, userId);
+
+        // 사용량 = 내가 보낸 콕 수(상태 무관). 취소한 콕도 세야 하므로 취소 필터를 걸기 전에 센다
+        long todayUsed = 0;
+        long totalUsed = 0;
+        for (Cook cook : allCooks) {
+            if(!cook.getSenderId().equals(userId)) {
+                continue;
+            }
+            totalUsed++;
+            if(today.contains(cook.getSentAt())) {
+                todayUsed++; // 오늘 사용량은 전체 사용량의 일부라 같이 센다.
+            }
+        }
+
+        // 화면 목록에서는 취소한 콕을 뺀다
+        List<Cook> cooks = allCooks.stream()
                 .filter(cook -> cook.getStatus() != CookStatus.CANCELLED)
                 .toList();
 
+        // 콕 목록에서 상대 userId를 꺼내 Set<Long> 형태로 만든다
+        // 상대 userId로 프로필 응답을 조회해, Map<userId, ProfileResponse> 을 만든다
         Map<Long, ProfileResponse> profiles = profileResponses(
                 cooks.stream().map(cook -> cook.otherUserId(userId)).collect(Collectors.toSet())
         );
+
+
+        // 내가 보낸 콕만 골라 각 콕을 상대 프로필이 포함된 응답 객체로 만든다
         List<CookItemResponse> sent = cooks.stream()
                 .filter(cook -> cook.getSenderId().equals(userId))
                 .map(cook -> toCookItem(cook, userId, profiles))
                 .toList();
+
+        // 내가 받은 콕만 골라 각 콕을 상대 프로필이 포함된 응답 객체로 만든다(거절한 콕은 제외한다)
         List<CookItemResponse> received = cooks.stream()
                 .filter(cook -> cook.getReceiverId().equals(userId))
                 .filter(cook -> !cook.isRejected())
                 .map(cook -> toCookItem(cook, userId, profiles))
                 .toList();
 
-        DateRange today = today(now.toLocalDate());
-        long todayUsed = countSent(userId, today);
-        long totalUsed = cookRepository.countBySenderId(userId);
         return new CookListResponse(
                 sent,
                 received,
@@ -416,6 +442,13 @@ public class CookService {
         return CookItemResponse.from(cook, userId, profiles.get(otherUserId));
     }
 
+    /**
+     * userId로 프로필을 조회한다.
+     * Map<userId, ProfileResponse> 형태로 반환한다.
+     *
+     * @param userIds 프로필을 조회할 상대 userId 묶음
+     * @return userId를 키로, 활동 중 여부가 붙은 ProfileResponse를 값으로 하는 Map. 프로필이 없는 userId는 Map에 없다
+     */
     private Map<Long, ProfileResponse> profileResponses(Collection<Long> userIds) {
         return activityLookup.toResponses(profileRepository.findAllById(userIds)).stream()
                 .collect(Collectors.toMap(ProfileResponse::userId, Function.identity()));
@@ -428,5 +461,9 @@ public class CookService {
     }
 
     private record DateRange(LocalDateTime startInclusive, LocalDateTime endExclusive) {
+        // countSent의 SQL(sent_at >= 시작 and sent_at < 끝)과 같은 규칙: 시작은 포함하고 끝은 뺀다
+        boolean contains(LocalDateTime time) {
+            return !time.isBefore(startInclusive) && time.isBefore(endExclusive);
+        }
     }
 }

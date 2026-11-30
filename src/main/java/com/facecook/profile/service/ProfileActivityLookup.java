@@ -56,6 +56,12 @@ public class ProfileActivityLookup {
                 .toList();
     }
 
+    /**
+     * Profile에 User 객체가 있으면 그 객체에서 최근 활동 시각을 가져온다.
+     * User 객체가 없으면 userId로 User를 조회해 최근 활동 시각을 가져온다.
+     * @param profile 최근 활동 시각을 찾을 프로필
+     * @return user의 최근 활동 시각 없으면 null
+     */
     private LocalDateTime resolveLastActiveAt(Profile profile) {
         User user = profile.getUser();
         if (user != null) {
@@ -66,13 +72,20 @@ public class ProfileActivityLookup {
                 .orElse(null);
     }
 
+    /**
+     * 프로필 정보와 최근 활동 정보를 담은 응답을 만든다.
+     *
+     * @param profile 프로필 정보
+     * @param lastActiveAt 최근 활동 시각
+     * @return 프로필 정보와 활동 여부를 담은 ProfileResponse 객체로 반환
+     */
     private ProfileResponse build(Profile profile, LocalDateTime lastActiveAt) {
         boolean isActive = lastActiveAt != null && !lastActiveAt.isBefore(activeSince());
         return ProfileResponse.from(profile, lastActiveAt, isActive);
     }
 
     /**
-     * "지금 활동 중"으로 칠 수 있는 가장 오래된 시각. 목록·필터·통계(참가자용
+     * "지금 활동 중"으로 칠 수 있는 가장 오래된 시각을 반환(지금에서 activeWindowMinutes분 전). 목록·필터·통계(참가자용
      * GET /api/stats)가 같은 기준을 쓰도록 공개한다.
      *
      * 관리자 통계의 activeToday(AdminStatsService.countActiveUsers())는 이 값을
