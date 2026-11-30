@@ -184,13 +184,31 @@ public class CookService {
      */
     @Transactional(readOnly = true)
     public CookListResponse getCooks(Long userId) {
-        LocalDateTime now = EventTime.now(clock);
 
-        // findAllBySenderIdOrReceiverIdOrderBySentAtDesc(userId, userId)
-        // userId로 보낸 콕이나 받은 콕을 내림차순으로 가져와 리스트 형태로 저장한다
-        // 취소된 콕은 제외한다
-        List<Cook> cooks = cookRepository.findAllBySenderIdOrReceiverIdOrderBySentAtDesc(userId, userId)
-                .stream()
+        LocalDateTime now = EventTime.now(clock);
+        DateRange today = today(now.toLocalDate());
+
+        /*
+            보낸 콕과 받은 콕을 최신 순으로 한 번에 가져온다.
+            사용량도 해당 목록으로 계산하므로 따로 쿼리를 보내지 않는다.
+         */
+        List<Cook> allCooks = cookRepository.findAllBySenderIdOrReceiverIdOrderBySentAtDesc(userId, userId);
+
+        // 사용량 = 내가 보낸 콕 수(상태 무관). 취소한 콕도 세야 하므로 취소 필터를 걸기 전에 센다
+        long todayUsed = 0;
+        long totalUsed = 0;
+        for (Cook cook : allCooks) {
+            if(!cook.getSenderId().equals(userId)) {
+                continue;
+            }
+            totalUsed++;
+            if(today.contains(cook.getSentAt())) {
+                todayUsed++; // 오늘 사용량은 전체 사용량의 일부라 같이 센다.
+            }
+        }
+
+        // 화면 목록에서는 취소한 콕을 뺀다
+        List<Cook> cooks = allCooks.stream()
                 .filter(cook -> cook.getStatus() != CookStatus.CANCELLED)
                 .toList();
 
@@ -213,12 +231,6 @@ public class CookService {
                 .filter(cook -> !cook.isRejected())
                 .map(cook -> toCookItem(cook, userId, profiles))
                 .toList();
-
-        // 오늘 몇 번 보냈는지, 총 몇 번 보냈는지 세기
-        DateRange today = today(now.toLocalDate());
-        long todayUsed = countSent(userId, today);
-        long totalUsed = cookRepository.countBySenderId(userId);
-
 
         return new CookListResponse(
                 sent,
@@ -449,5 +461,9 @@ public class CookService {
     }
 
     private record DateRange(LocalDateTime startInclusive, LocalDateTime endExclusive) {
+        // countSent의 SQL(sent_at >= 시작 and sent_at < 끝)과 같은 규칙: 시작은 포함하고 끝은 뺀다
+        boolean contains(LocalDateTime time) {
+            return !time.isBefore(startInclusive) && time.isBefore(endExclusive);
+        }
     }
 }
