@@ -15,7 +15,8 @@ public class CookListSimulation extends Simulation {
     FeederBuilder<String> accounts = csv("accounts.csv").circular();
 
     HttpProtocolBuilder httpProtocol = http
-            .baseUrl("http://localhost:8080")
+            // 옛 코드와 새 코드를 번갈아 잴 때 서버 주소를 BASE_URL 환경 변수로 바꾼다. 없으면 로컬 8080.
+            .baseUrl(System.getenv().getOrDefault("BASE_URL", "http://localhost:8080"))
             .contentTypeHeader("application/json")
             .acceptHeader("application/json");
 
@@ -35,8 +36,11 @@ public class CookListSimulation extends Simulation {
                             .pause(1)
             );
 
+    // 사용자 수는 실행할 때 USERS 환경 변수로 넘긴다(예: USERS=300). 없으면 기준 측정(100명)과 같은 조건으로 돈다.
+    private static final int USERS = Integer.parseInt(System.getenv().getOrDefault("USERS", "100"));
+
     {
-        setUp(scn.injectOpen(rampUsers(100).during(10))).protocols(httpProtocol);
+        setUp(scn.injectOpen(rampUsers(USERS).during(10))).protocols(httpProtocol);
     }
 
     // 환경 변수가 없으면 "null"이 비밀번호로 들어가 전부 401이 나서 시작 전 방.
