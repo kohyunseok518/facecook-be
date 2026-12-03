@@ -39,6 +39,8 @@ public class ParticipantListCache {
     private final Clock clock;
     private final long ttlMillis;
 
+    // 탐색 목록 보관본(없으면 null).
+    // volatile인 이유: reload()가 새로 넣은 보관본을 synchronized 밖에서 읽는 current()도 바로 보게 하려고.
     private volatile Snapshot snapshot;
 
     public ParticipantListCache(
@@ -82,6 +84,8 @@ public class ParticipantListCache {
 
     private Snapshot current() {
         Snapshot cached = snapshot;
+
+        // 보관본이 있고 보관 기간(기본 10초)이 안 지났으면 DB에 가지 않는다.
         if (cached != null && isFresh(cached)) {
             return cached;
         }
@@ -90,11 +94,17 @@ public class ParticipantListCache {
 
     private synchronized Snapshot reload() {
         Snapshot cached = snapshot;
+
+        // 한 번 더 확인하는 이유: 락을 기다리는 동안 앞 요청이 이미 새로 읽었으면 DB를 다시 읽지 않고 그 값을 쓴다.
+        // 이 확인이 없으면 줄 서 있던 요청이 차례로 모두 DB를 다시 읽는다.
         if (cached != null && isFresh(cached)) {
-            return cached; // 기다리는 동안 앞 요청이 이미 새로 읽었다.
+            return cached;
         }
+
         List<ProfileResponse> responses = readOnlyTransaction.execute(status ->
                 activityLookup.toResponses(profileRepository.findAllVisibleParticipants()));
+
+        // 읽은 목록과 읽은 시각을 함께 둔다. 보관 기간이 0 이하면 저장하지 않고 이번 결과만 돌려준다.
         Snapshot loaded = new Snapshot(List.copyOf(responses), clock.millis());
         if (ttlMillis > 0) {
             snapshot = loaded;
@@ -102,10 +112,12 @@ public class ParticipantListCache {
         return loaded;
     }
 
+    // 읽은 지 보관 기간이 안 지났으면 true(지금 - 읽은 시각 < ttlMillis).
     private boolean isFresh(Snapshot cached) {
         return clock.millis() - cached.loadedAtMillis() < ttlMillis;
     }
 
+    // 참가자 전원 목록과 그 목록을 읽은 시각.
     private record Snapshot(List<ProfileResponse> responses, long loadedAtMillis) {
     }
 }
